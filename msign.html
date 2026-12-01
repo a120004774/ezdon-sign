@@ -328,8 +328,33 @@
           // 上傳成功後立即顯示公司留存的照片（身分證是加了浮水印的版本），讓學員放心
           (u.count && S.previews[u.kind] ? '<div style="flex:1 1 100%"><img src="' + S.previews[u.kind] + '" alt="' + escHtml(u.label) + '（公司留存的照片）" style="display:block;max-width:100%;max-height:260px;border-radius:8px;border:1px solid #d1d5db">' +
             '<div class="muted" style="font-size:13px;margin-top:4px">' + (u.watermark ? '這是公司留存的照片，已加上「' + escHtml(u.watermark) + '」浮水印。' : '這是公司留存的照片。') + '</div></div>' : '') +
+          // 2026-12-01 業主：存摺照片無法自動辨識帳號（改人工確認）時，學生一定要自己填寫帳號
+          (u.needAccount ? '<div style="flex:1 1 100%;padding:10px 12px;border-radius:10px;background:' + (u.account ? '#DCFCE7' : '#FEF3C7') + '">' +
+            (u.account
+              ? '<div>✓ 已填寫銀行帳號：<b>' + escHtml(u.account) + '</b></div><button type="button" id="acctRedo" style="margin-top:6px">修改帳號</button>'
+              : '<div><b>存摺照片無法自動辨識帳號，請自己填寫銀行帳號（必填）</b></div>' +
+                '<div class="muted" style="font-size:13px;margin:4px 0 6px">請照存摺封面上的帳號填寫，只填數字。</div>' +
+                '<input id="acct1" type="text" inputmode="numeric" autocomplete="off" placeholder="銀行帳號" style="width:100%;margin-bottom:6px">' +
+                '<input id="acct2" type="text" inputmode="numeric" autocomplete="off" placeholder="再輸入一次銀行帳號" style="width:100%;margin-bottom:6px">' +
+                '<button type="button" id="acctSave">儲存帳號</button>') +
+            '</div>' : '') +
           '</div>';
       }).join('');
+      if ($('acctRedo')) $('acctRedo').onclick = function(){
+        S.uploads.rules.forEach(function(u){ if (u.needAccount) u.account = ''; });
+        S.uploads.complete = false; renderUploads(); refreshSubmit();
+      };
+      if ($('acctSave')) $('acctSave').onclick = function(){
+        if (S.uploading) return;
+        var a = String($('acct1').value || '').replace(/[\s\-－]/g, ''), b = String($('acct2').value || '').replace(/[\s\-－]/g, '');
+        if (!/^[0-9０-９]{10,16}$/.test(a)) return msg($('upMsg'), '銀行帳號請填 10～16 位數字。');
+        if (a !== b) return msg($('upMsg'), '兩次輸入的銀行帳號不一樣，請再確認。');
+        msg($('upMsg'), '');
+        S.uploading = true; overlay('儲存中…');
+        run('fmStudentSetAccount', S.token, S.phone4, a).then(function(r){
+          overlay(null); S.uploading = false; S.uploads = r; renderUploads(); refreshSubmit();
+        }).catch(function(e){ overlay(null); S.uploading = false; msg($('upMsg'), errText(e)); });
+      };
       $('upList').querySelectorAll('input[type=file]').forEach(function(inp){
         inp.onchange = function(){ if (inp.files && inp.files[0]) uploadOne(inp.getAttribute('data-kind'), inp.files[0]); inp.value = ''; };
       });
