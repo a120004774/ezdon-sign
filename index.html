@@ -1223,7 +1223,14 @@
       const lines = FM_SUMMARY.filter(([k]) => sm[k]).map(([k, l]) => `${l}：${fmEsc(sm[k])}`);
       if (lines.length) h += '<br>' + lines.join('｜');
       if (r.uploads && r.uploads.length) h += `<br>學員簽名時要用手機上傳：${fmEsc(r.uploads.join('、'))}`;
-      if (r.existing){ fmNote(h + `<br>⚠ 這個申請已經產生過申請書（${fmEsc(r.existing.studentName)}，${fmEsc(r.existing.createdAt)}）。若要重新產生，請先到「申請書查詢與設定」分頁的「申請書紀錄」作廢。`, 'err'); return; }
+      // 2026-12-03 業主：已產生、學生還沒簽名的，直接打開那份重新產生 QR Code（不重複建立）
+      if (r.existing && r.existing.status !== 'SIGNED'){
+        fmNote(h + `<br>這個申請已經產生過申請書（${fmEsc(r.existing.studentName)}，${fmEsc(r.existing.createdAt)}），學生還沒簽名。請按下面的按鈕顯示 QR Code 讓學生簽名；內容有誤才到「申請書查詢與設定」分頁作廢重開。` +
+          `<div style="margin-top:8px"><button type="button" class="primary" id="fmBtnOpenExisting">顯示 QR Code</button></div>`, 'warn');
+        $('fmBtnOpenExisting').onclick = () => fmOpenExisting(r.existing.formId, r.existing.formLabel, (r.uploads || []).join('、'));
+        return;
+      }
+      if (r.existing){ fmNote(h + `<br>⚠ 這個申請的申請書已經簽好了（${fmEsc(r.existing.studentName)}）。`, 'err'); return; }
       if (!r.templateReady){ fmNote(h + '<br>⚠ 這種申請書還沒有設定範本，請洽管理員。', 'err'); return; }
       if (!r.layoutReady) h += '<br>⚠ 這種申請書還沒有設定學員簽名位置，產生後請管理員先設定一次。';
       fmLooked = r;
@@ -1255,6 +1262,17 @@
       const first = ['fmName','fmCard','fmPhone'].concat(r.needIds ? ['fmAppId','fmRecvCard','fmRecvId'] : []).find(id => !$(id).value);
       if (first) $(first).focus();
     }catch(e){ fmNote(fmEsc(e && e.message ? e.message : '查詢失敗'), 'err'); }
+  }
+  /** 打開已產生、學生還沒簽名的申請書，重新產生 QR Code（和「申請書紀錄」的「顯示 QR Code」相同） */
+  function fmOpenExisting(formId, label, uploads){
+    fmResetAll();
+    fmCurrent = { formId: formId, planName: label };
+    fmLockPick(true);
+    $('fmResultText').textContent = `${label}：請產生 QR Code 讓學員用手機簽名。`;
+    $('fmResult').style.display = '';
+    if (window.setActiveTab) setActiveTab('forms'); // QR Code 顯示在「建立申請書」分頁
+    if (window.msOnContractCreated) msOnContractCreated(formId, label, 'fmSignBox', { uploadsText: uploads || '' });
+    window.scrollTo(0, 0);
   }
   async function fmCreate(){
     if (!fmLooked){ alert('請先查詢申請'); return; }
@@ -1300,16 +1318,7 @@
         if (!confirm('確定已開啟照片，看得清楚姓名、身分證字號與帳號？')) return;
         try{ await call('fmConfirmPhotos', token, b.getAttribute('data-photo-ok')); fmLoadList(); }catch(_){}
       });
-      $('fmList').querySelectorAll('button[data-qr]').forEach(b => b.onclick = () => {
-        fmResetAll();
-        fmCurrent = { formId: b.getAttribute('data-qr'), planName: b.getAttribute('data-label') };
-        fmLockPick(true);
-        $('fmResultText').textContent = `${fmCurrent.planName}：請產生 QR Code 讓學員用手機簽名。`;
-        $('fmResult').style.display = '';
-        if (window.setActiveTab) setActiveTab('forms'); // QR Code 顯示在「建立申請書」分頁
-        if (window.msOnContractCreated) msOnContractCreated(fmCurrent.formId, fmCurrent.planName, 'fmSignBox', { uploadsText: b.getAttribute('data-up') });
-        window.scrollTo(0, 0);
-      });
+      $('fmList').querySelectorAll('button[data-qr]').forEach(b => b.onclick = () => fmOpenExisting(b.getAttribute('data-qr'), b.getAttribute('data-label'), b.getAttribute('data-up')));
     }catch(_){ $('fmList').innerHTML = ''; }
   }
 
