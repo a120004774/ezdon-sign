@@ -587,7 +587,8 @@
   function leftText(ms){
     var d = ms - Date.now();
     if (d <= 0) return '已逾時';
-    var m = Math.floor(d / 60000), s = Math.floor((d % 60000) / 1000);
+    var m = Math.floor(d / 60000), s = Math.floor((d % 60000) / 1000), h = Math.floor(m / 60);
+    if (h >= 1) return h + ' 小時 ' + (m % 60) + ' 分後失效';
     return m + ' 分 ' + ('0' + s).slice(-2) + ' 秒後失效';
   }
 

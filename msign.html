@@ -468,7 +468,8 @@
     }
     function fmtLeft(ms){
       if (ms <= 0) return '連結已逾時';
-      var m = Math.floor(ms / 60000);
+      var m = Math.floor(ms / 60000), h = Math.floor(m / 60);
+      if (h >= 1) return '此連結將在 ' + h + ' 小時' + (m % 60 ? ' ' + (m % 60) + ' 分鐘' : '') + '後失效';
       return m >= 1 ? ('此連結將在 ' + m + ' 分鐘後失效') : '此連結將在 1 分鐘內失效';
     }
     function tickExpire(){
