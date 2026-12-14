@@ -1294,9 +1294,21 @@
     }catch(e){ /* call() 已顯示錯誤 */ }
     $('fmBtnCreate').disabled = false;
   }
-  async function fmVoid(formId, after){
-    if (!confirm('確定作廢這份申請書？作廢後可以用同一個申請編號重新產生。')) return;
-    try{ await call('fmVoidForm', token, formId, '教練作廢重開'); fmPicksLoaded = false; if (after) after(); fmLoadList(); }catch(_){}
+  async function fmVoid(formId, after, signed){
+    const why = askVoidReason(signed
+      ? '這份申請書學生已經簽名。確定要作廢嗎？作廢後可以用同一個申請編號重新產生；沒有重新簽名的話，報備系統稽核會列為「異常」。\n\n請輸入作廢原因：'
+      : '確定作廢這份申請書？作廢後可以用同一個申請編號重新產生。\n\n請輸入作廢原因：');
+    if (why == null) return;
+    try{ await call('fmVoidForm', token, formId, why); fmPicksLoaded = false; if (after) after(); fmLoadList(); }catch(_){}
+  }
+  /** 作廢原因一定要填；按取消回傳 null */
+  function askVoidReason(msg){
+    for (;;){
+      const s = prompt(msg, '');
+      if (s == null) return null;
+      if (s.trim().length >= 2) return s.trim();
+      alert('請填寫作廢原因（至少 2 個字）');
+    }
   }
   async function fmLoadList(){
     $('fmList').innerHTML = '<div class="muted">查詢中…</div>';
@@ -1305,16 +1317,17 @@
       if (!list.length){ $('fmList').innerHTML = '<div class="muted" style="margin-top:8px">查無申請書。</div>'; return; }
       const ST = { CREATED:'待學員簽名', SIGNED:'已簽名', VOIDED:'已作廢' };
       $('fmList').innerHTML = list.map(it => `<div style="border-top:1px solid #E2E6EA;padding:10px 0">
-        <div><b>${fmEsc(it.studentName)}</b>　${fmEsc(it.formLabel)}　${fmEsc(it.requestNo)}　<span class="muted">${fmEsc(it.branch)}｜${fmEsc(ST[it.status] || it.status)}${it.signedAt ? '｜簽名 ' + fmEsc(it.signedAt) : ''}</span></div>
+        <div><b>${fmEsc(it.studentName)}</b>　${fmEsc(it.formLabel)}　${fmEsc(it.requestNo)}　<span class="muted">${fmEsc(it.branch)}｜${fmEsc(ST[it.status] || it.status)}${it.signedAt ? '｜簽名 ' + fmEsc(it.signedAt) : ''}${it.voidReason ? '｜作廢原因：' + fmEsc(it.voidReason) : ''}</span></div>
         <div class="muted">產生 ${fmEsc(it.createdAt)}${it.uploads ? '｜上傳：' + fmEsc(it.uploads) : ''}</div>
         ${it.photoManual ? `<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#FEF3C7;color:#1C2430">⚠ 照片待人工確認：${fmEsc(it.photoManual)}（系統自動檢查 3 次都不合格）。經理以上請開啟照片，確認看得清楚姓名、身分證字號、帳號後按「照片已確認」。
           <div class="row" style="margin-top:6px">${(it.photoLinks || []).map(p => `<div><a class="ms-linkbtn" href="${fmEsc(p.url)}" target="_blank" rel="noopener">${fmEsc(p.label)}</a></div>`).join('')}
           <div><button type="button" data-photo-ok="${fmEsc(it.formId)}">照片已確認</button></div></div></div>` : ''}
         <div class="row" style="margin-top:6px">
           ${it.status === 'SIGNED' ? `<div><a class="ms-linkbtn" href="${fmEsc(it.pdfUrl)}" target="_blank" rel="noopener">開啟 PDF</a></div>` : ''}
-          ${it.status === 'CREATED' ? `<div><button type="button" data-qr="${fmEsc(it.formId)}" data-label="${fmEsc(it.formLabel)}" data-up="${fmEsc(it.uploadLabels || '')}">顯示 QR Code</button></div><div><button type="button" class="danger" data-void="${fmEsc(it.formId)}">作廢</button></div>` : ''}
+          ${it.status === 'CREATED' ? `<div><button type="button" data-qr="${fmEsc(it.formId)}" data-label="${fmEsc(it.formLabel)}" data-up="${fmEsc(it.uploadLabels || '')}">顯示 QR Code</button></div>` : ''}
+          ${it.canVoid ? `<div><button type="button" class="danger" data-void="${fmEsc(it.formId)}" data-signed="${it.status === 'SIGNED' ? 1 : 0}">作廢</button></div>` : ''}
         </div></div>`).join('');
-      $('fmList').querySelectorAll('button[data-void]').forEach(b => b.onclick = () => fmVoid(b.getAttribute('data-void')));
+      $('fmList').querySelectorAll('button[data-void]').forEach(b => b.onclick = () => fmVoid(b.getAttribute('data-void'), null, b.getAttribute('data-signed') === '1'));
       $('fmList').querySelectorAll('button[data-photo-ok]').forEach(b => b.onclick = async () => {
         if (!confirm('確定已開啟照片，看得清楚姓名、身分證字號與帳號？')) return;
         try{ await call('fmConfirmPhotos', token, b.getAttribute('data-photo-ok')); fmLoadList(); }catch(_){}
@@ -1852,9 +1865,10 @@
             const phone = esc(it.studentPhone || it.phone || '');
             const plan  = esc(it.planName || '');
             const pDate = esc(it.purchaseDateText || fmtDate(it.purchaseDate || it.createdAt) || '');
+            const vBtn = it.canVoid && it.contractId ? `<div><button type="button" class="danger" style="margin-top:4px;padding:4px 10px" data-cvoid="${esc(it.contractId)}" data-signed="${it.signed ? 1 : 0}">作廢</button></div>` : '';
             return `
               <div class="pdf-row">
-                <div class="pdf-cell"><a href="${url}" target="_blank" rel="noopener">開啟PDF</a></div>
+                <div class="pdf-cell"><a href="${url}" target="_blank" rel="noopener">開啟PDF</a><div class="muted" style="font-size:12px">${it.signed ? '已簽名' : '未簽名'}</div>${vBtn}</div>
                 <div class="pdf-cell trunc" title="${sName}">${sName}</div>
                 <div class="pdf-cell mono">${phone}</div>
                 <div class="pdf-cell trunc" title="${plan}">${plan}</div>
@@ -1873,6 +1887,19 @@
               </div>
               ${rows}
             </div>`;
+          box.querySelectorAll('button[data-cvoid]').forEach(b => b.onclick = async () => {
+            const signed = b.getAttribute('data-signed') === '1';
+            const why = askVoidReason(signed
+              ? '這份合約學生已經簽名。確定要作廢嗎？\n作廢後，如果這筆銷售沒有其他有效的已簽名合約，報備系統隔天稽核會列為「異常」。\n\n請輸入作廢原因：'
+              : '確定作廢這份合約？\n\n請輸入作廢原因：');
+            if (why == null) return;
+            try{
+              const r = await call('groupVoidContract', token, b.getAttribute('data-cvoid'), why);
+              if (r && r.signed && !r.otherSigned) alert('已作廢。\n這位學生同一個方案目前沒有其他有效的已簽名合約，報備系統隔天稽核會列為「異常」，請重新建立合約讓學生簽名。');
+              else alert('已作廢。');
+              $('btnSearchPdf').onclick();
+            }catch(_){}
+          });
         }catch(e){
           alert(e && e.message ? e.message : '查詢失敗');
         }
